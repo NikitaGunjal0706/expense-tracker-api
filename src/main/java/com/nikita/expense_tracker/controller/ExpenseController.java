@@ -1,65 +1,77 @@
-
 package com.nikita.expense_tracker.controller;
 
-import com.nikita.expense_tracker.model.Expense;
+import com.nikita.expense_tracker.dto.AskRequest;
+import com.nikita.expense_tracker.dto.AskResponse;
+import com.nikita.expense_tracker.dto.CategoryTotal;
+import com.nikita.expense_tracker.dto.ExpenseRequest;
+import com.nikita.expense_tracker.dto.ExpenseResponse;
+import com.nikita.expense_tracker.dto.ExpenseUpdateRequest;
+import com.nikita.expense_tracker.dto.PageResponse;
+import com.nikita.expense_tracker.dto.TotalResponse;
+import com.nikita.expense_tracker.service.AiInsightService;
 import com.nikita.expense_tracker.service.ExpenseService;
-import org.springframework.beans.factory.annotation.Autowired;
+import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import com.nikita.expense_tracker.service.GeminiService;
-import java.util.Map;
 
+import java.net.URI;
 import java.util.List;
 
 @RestController
 @RequestMapping("/api/expenses")
 public class ExpenseController {
 
-    @Autowired
-    private GeminiService geminiService;
+    private final ExpenseService expenseService;
+    private final AiInsightService aiInsightService;
 
-    @PostMapping("/ask")
-    public String askExpenses(@RequestBody Map<String, String> body) {
-        String question = body.get("question");
-        List<Expense> expenses = expenseService.getAllExpenses();
-        return geminiService.askAboutExpenses(question, expenses);
+    public ExpenseController(ExpenseService expenseService, AiInsightService aiInsightService) {
+        this.expenseService = expenseService;
+        this.aiInsightService = aiInsightService;
     }
-    
-    @Autowired
-    private ExpenseService expenseService;
 
     @PostMapping
-    public Expense addExpense(@RequestBody Expense expense) {
-        return expenseService.addExpense(expense);
+    public ResponseEntity<ExpenseResponse> create(@Valid @RequestBody ExpenseRequest request) {
+        ExpenseResponse created = expenseService.create(request);
+        return ResponseEntity.created(URI.create("/api/expenses/" + created.id())).body(created);
     }
 
     @GetMapping
-    public List<Expense> getAllExpenses() {
-        return expenseService.getAllExpenses();
+    public PageResponse<ExpenseResponse> list(
+            @RequestParam(name = "category", required = false) String category,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "20") int size) {
+        return expenseService.list(category, page, size);
     }
 
     @GetMapping("/{id}")
-    public Expense getExpenseById(@PathVariable Long id) {
-        return expenseService.getExpenseById(id);
+    public ExpenseResponse get(@PathVariable("id") Long id) {
+        return expenseService.get(id);
     }
 
     @PutMapping("/{id}")
-    public Expense updateExpense(@PathVariable Long id, @RequestBody Expense expense) {
-        return expenseService.updateExpense(id, expense);
+    public ExpenseResponse update(@PathVariable("id") Long id,
+                                  @Valid @RequestBody ExpenseUpdateRequest request) {
+        return expenseService.update(id, request);
     }
 
     @DeleteMapping("/{id}")
-    public String deleteExpense(@PathVariable Long id) {
-        expenseService.deleteExpense(id);
-        return "Expense with id " + id + " deleted successfully.";
-    }
-
-    @GetMapping("/category/{category}")
-    public List<Expense> getByCategory(@PathVariable String category) {
-        return expenseService.getExpensesByCategory(category);
+    public ResponseEntity<Void> delete(@PathVariable("id") Long id) {
+        expenseService.delete(id);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/total")
-    public Double getTotalExpenses() {
-        return expenseService.getTotalExpenses();
+    public TotalResponse total() {
+        return new TotalResponse(expenseService.total());
+    }
+
+    @GetMapping("/summary/categories")
+    public List<CategoryTotal> categorySummary() {
+        return expenseService.categoryTotals();
+    }
+
+    @PostMapping("/ask")
+    public AskResponse ask(@Valid @RequestBody AskRequest request) {
+        return new AskResponse(aiInsightService.answer(request.question()));
     }
 }

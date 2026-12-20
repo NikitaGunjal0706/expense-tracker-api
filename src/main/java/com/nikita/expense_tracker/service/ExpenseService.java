@@ -1,77 +1,122 @@
 package com.nikita.expense_tracker.service;
 
+import com.nikita.expense_tracker.dto.CategoryTotal;
+import com.nikita.expense_tracker.dto.ExpenseRequest;
+import com.nikita.expense_tracker.dto.ExpenseResponse;
+import com.nikita.expense_tracker.dto.ExpenseUpdateRequest;
+import com.nikita.expense_tracker.dto.PageResponse;
+import com.nikita.expense_tracker.exception.ConflictException;
+import com.nikita.expense_tracker.exception.ResourceNotFoundException;
 import com.nikita.expense_tracker.model.Expense;
 import com.nikita.expense_tracker.repository.ExpenseRepository;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class ExpenseService {
 
-    @Autowired
-    private ExpenseRepository expenseRepository;
+    static final String DEFAULT_CATEGORY = "Uncategorized";
+    static final int MAX_PAGE_SIZE = 100;
 
-    public Expense addExpense(Expense expense) {
+    private static final Sort NEWEST_FIRST =
+            Sort.by(Sort.Direction.DESC, "date").and(Sort.by(Sort.Direction.DESC, "id"));
 
-        // Rule 1: Don't allow negative amounts
-        if (expense.getAmount() == null || expense.getAmount() < 0) {
-            throw new IllegalArgumentException("Amount cannot be negative.");
-        }
+    private final ExpenseRepository expenseRepository;
 
-        // Rule 2: Auto-categorize if category is missing/blank
-        if (expense.getCategory() == null || expense.getCategory().trim().isEmpty()) {
-            expense.setCategory("Uncategorized");
-        }
-
-        return expenseRepository.save(expense);
+    public ExpenseService(ExpenseRepository expenseRepository) {
+        this.expenseRepository = expenseRepository;
     }
 
-    public List<Expense> getAllExpenses() {
-        return expenseRepository.findAll();
+    @Transactional
+    public ExpenseResponse create(ExpenseRequest request) {
+        Expense expense = new Expense(
+                request.title().trim(),
+                money(request.amount()),
+                normalizeCategory(request.category()),
+                request.date() != null ? request.date() : LocalDate.now());
+        return ExpenseResponse.from(expenseRepository.save(expense));
     }
 
-    public Expense getExpenseById(Long id) {
-        return expenseRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Expense not found with id: " + id));
+    @Transactional(readOnly = true)
+    public PageResponse<ExpenseResponse> list(String category, int page, int size) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        Pageable pageable = PageRequest.of(safePage, safeSize, NEWEST_FIRST);
+
+        Page<Expense> result = (category == null || category.isBlank())
+                ? expenseRepository.findAll(pageable)
+                : expenseRepository.findByCategory(category.trim(), pageable);
+        return PageResponse.from(result, ExpenseResponse::from);
     }
 
-    public Expense updateExpense(Long id, Expense updatedExpense) {
-        Expense existing = getExpenseById(id);
+    @Transactional(readOnly = true)
+    public ExpenseResponse get(Long id) {
+        return ExpenseResponse.from(findOrThrow(id));
+    }
 
-        if (updatedExpense.getAmount() != null && updatedExpense.getAmount() < 0) {
-            throw new IllegalArgumentException("Amount cannot be negative.");
+    @Transactional
+    public ExpenseResponse update(Long id, ExpenseUpdateRequest request) {
+        Expense existing = findOrThrow(id);
+
+        // Optimistic locking: the client edited version N. If the row is no longer at N,
+        // somebody else changed it, so refuse instead of silently overwriting their work.
+        if (!Objects.equals(existing.getVersion(), request.version())) {
+            throw new ConflictException("Expense " + id + " was modified by someone else");
         }
 
-        existing.setTitle(updatedExpense.getTitle());
-        existing.setAmount(updatedExpense.getAmount());
-
-        if (updatedExpense.getCategory() == null || updatedExpense.getCategory().trim().isEmpty()) {
-            existing.setCategory("Uncategorized");
-        } else {
-            existing.setCategory(updatedExpense.getCategory());
-        }
-
-        existing.setDate(updatedExpense.getDate());
-        return expenseRepository.save(existing);
+        existing.setTitle(request.title().trim());
+        existing.setAmount(money(request.amount()));
+        existing.setCategory(normalizeCategory(request.category()));
+        existing.setDate(request.date() != null ? request.date() : existing.getDate());
+        return ExpenseResponse.from(expenseRepository.saveAndFlush(existing));
     }
 
-    public void deleteExpense(Long id) {
+    @Transactional
+    public void delete(Long id) {
+        if (!expenseRepository.existsById(id)) {
+            throw new ResourceNotFoundException("Expense not found with id: " + id);
+        }
         expenseRepository.deleteById(id);
     }
 
-    public List<Expense> getExpensesByCategory(String category) {
-        return expenseRepository.findByCategoryIgnoreCase(category);
+    @Transactional(readOnly = true)
+    public BigDecimal total() {
+        BigDecimal sum = expenseRepository.sumAmount();
+        return sum != null ? sum : BigDecimal.ZERO.setScale(2);
     }
 
-    // Rule 3: Calculate total of all expenses
-    public Double getTotalExpenses() {
-        List<Expense> allExpenses = expenseRepository.findAll();
-        double total = 0.0;
-        for (Expense expense : allExpenses) {
-            total += expense.getAmount();
-        }
-        return total;
+    @Transactional(readOnly = true)
+    public List<CategoryTotal> categoryTotals() {
+        return expenseRepository.totalsByCategory();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExpenseResponse> recent(int limit) {
+        int safeLimit = Math.min(Math.max(limit, 1), MAX_PAGE_SIZE);
+        return expenseRepository.findAll(PageRequest.of(0, safeLimit, NEWEST_FIRST))
+                .getContent().stream().map(ExpenseResponse::from).toList();
+    }
+
+    private Expense findOrThrow(Long id) {
+        return expenseRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Expense not found with id: " + id));
+    }
+
+    private static BigDecimal money(BigDecimal value) {
+        return value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static String normalizeCategory(String category) {
+        return (category == null || category.isBlank()) ? DEFAULT_CATEGORY : category.trim();
     }
 }
