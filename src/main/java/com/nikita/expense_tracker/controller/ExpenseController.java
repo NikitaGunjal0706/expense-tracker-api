@@ -15,8 +15,13 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
+import java.security.Principal;
 import java.util.List;
 
+/**
+ * Every endpoint needs a valid login token (enforced in SecurityConfig). The user is taken from the
+ * token itself, never from anything the client sends in the URL or body, so users cannot impersonate each other.
+ */
 @RestController
 @RequestMapping("/api/expenses")
 public class ExpenseController {
@@ -30,48 +35,63 @@ public class ExpenseController {
     }
 
     @PostMapping
-    public ResponseEntity<ExpenseResponse> create(@Valid @RequestBody ExpenseRequest request) {
-        ExpenseResponse created = expenseService.create(request);
-        return ResponseEntity.created(URI.create("/api/expenses/" + created.id())).body(created);
+    public ResponseEntity<ExpenseResponse> create(
+            Principal principal,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+            @Valid @RequestBody ExpenseRequest request) {
+        ExpenseService.CreateResult result = expenseService.create(userId(principal), idempotencyKey, request);
+        if (result.created()) {
+            return ResponseEntity.created(URI.create("/api/expenses/" + result.expense().id()))
+                    .body(result.expense());
+        }
+        // A retry of a request we already handled: same answer as the first time, nothing new created.
+        return ResponseEntity.ok().header("Idempotent-Replayed", "true").body(result.expense());
     }
 
     @GetMapping
     public PageResponse<ExpenseResponse> list(
+            Principal principal,
             @RequestParam(name = "category", required = false) String category,
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "20") int size) {
-        return expenseService.list(category, page, size);
+        return expenseService.list(userId(principal), category, page, size);
     }
 
     @GetMapping("/{id}")
-    public ExpenseResponse get(@PathVariable("id") Long id) {
-        return expenseService.get(id);
+    public ExpenseResponse get(Principal principal, @PathVariable("id") Long id) {
+        return expenseService.get(userId(principal), id);
     }
 
     @PutMapping("/{id}")
-    public ExpenseResponse update(@PathVariable("id") Long id,
+    public ExpenseResponse update(Principal principal,
+                                  @PathVariable("id") Long id,
                                   @Valid @RequestBody ExpenseUpdateRequest request) {
-        return expenseService.update(id, request);
+        return expenseService.update(userId(principal), id, request);
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable("id") Long id) {
-        expenseService.delete(id);
+    public ResponseEntity<Void> delete(Principal principal, @PathVariable("id") Long id) {
+        expenseService.delete(userId(principal), id);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/total")
-    public TotalResponse total() {
-        return new TotalResponse(expenseService.total());
+    public TotalResponse total(Principal principal) {
+        return new TotalResponse(expenseService.total(userId(principal)));
     }
 
     @GetMapping("/summary/categories")
-    public List<CategoryTotal> categorySummary() {
-        return expenseService.categoryTotals();
+    public List<CategoryTotal> categorySummary(Principal principal) {
+        return expenseService.categoryTotals(userId(principal));
     }
 
     @PostMapping("/ask")
-    public AskResponse ask(@Valid @RequestBody AskRequest request) {
-        return new AskResponse(aiInsightService.answer(request.question()));
+    public AskResponse ask(Principal principal, @Valid @RequestBody AskRequest request) {
+        return new AskResponse(aiInsightService.answer(userId(principal), request.question()));
+    }
+
+    // With JWT auth the principal's name is the token's subject = the user's id (set in JwtService).
+    private static Long userId(Principal principal) {
+        return Long.valueOf(principal.getName());
     }
 }

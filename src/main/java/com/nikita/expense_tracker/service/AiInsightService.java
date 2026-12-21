@@ -24,16 +24,16 @@ public class AiInsightService {
         this.geminiService = geminiService;
     }
 
-    public String answer(String question) {
-        return geminiService.ask(question, buildContext());
+    public String answer(Long userId, String question) {
+        return geminiService.ask(question, buildContext(userId));
     }
 
-    String buildContext() {
+    String buildContext(Long userId) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Total spent (all time): ").append(expenseService.total().toPlainString()).append('\n');
+        sb.append("Total spent (all time): ").append(expenseService.total(userId).toPlainString()).append('\n');
 
         sb.append("Spending by category (highest first):\n");
-        List<CategoryTotal> totals = expenseService.categoryTotals();
+        List<CategoryTotal> totals = expenseService.categoryTotals(userId);
         for (CategoryTotal t : totals) {
             sb.append("- ").append(clean(t.category())).append(": ")
                     .append(t.total().toPlainString())
@@ -41,7 +41,7 @@ public class AiInsightService {
         }
 
         sb.append("Most recent expenses (newest first):\n");
-        for (ExpenseResponse e : expenseService.recent(RECENT_LIMIT)) {
+        for (ExpenseResponse e : expenseService.recent(userId, RECENT_LIMIT)) {
             sb.append("- ").append(e.date()).append(" | ").append(clean(e.category()))
                     .append(" | ").append(clean(e.title()))
                     .append(" | ").append(e.amount().toPlainString()).append('\n');
