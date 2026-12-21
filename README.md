@@ -8,6 +8,10 @@ A Spring Boot REST API for tracking personal expenses, with an AI assistant that
 
 ## What it does today
 
+- **Accounts and login:** register/login with BCrypt-hashed passwords and signed JWT access tokens (1 hour)
+- **Per-user data isolation:** the user comes from the token, every query filters on it, and someone else's expense looks like a plain 404
+- **Idempotent creates:** send an `Idempotency-Key` header and a retried POST returns the original expense instead of creating a duplicate (enforced by a unique key in MySQL, safe under concurrent retries)
+- **Login throttling:** 5 failed attempts per email within 15 minutes locks further attempts temporarily
 - CRUD for expenses with Bean Validation and a consistent JSON error format
 - Money stored as `DECIMAL(12,2)` / `BigDecimal` (no floating-point drift)
 - Optimistic locking (`@Version`): editing a stale copy of an expense returns `409 Conflict` instead of silently overwriting
@@ -29,6 +33,8 @@ You need: JDK 17+, Docker Desktop.
 cp .env.example .env          # Windows: copy .env.example .env
 #    ...then open .env and choose your own passwords
 
+#    ...and set JWT_SECRET (instructions are inside .env.example)
+
 # 2. Start MySQL (published on port 3307)
 docker compose up -d
 
@@ -43,7 +49,9 @@ docker compose up -d
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/api/expenses` | Create an expense (`201`, returns it with `id` and `version`) |
+| `POST` | `/api/auth/register` | Create an account, returns a token (`409` if the email exists) |
+| `POST` | `/api/auth/login` | Returns a token (`401` bad credentials, `429` too many attempts) |
+| `POST` | `/api/expenses` | Create an expense (`201`; optional `Idempotency-Key` header, replays return `200`) |
 | `GET` | `/api/expenses?category=&page=0&size=20` | Paged list, newest first; optional category filter |
 | `GET` | `/api/expenses/{id}` | One expense (`404` if missing) |
 | `PUT` | `/api/expenses/{id}` | Update; body must include the `version` you read (`409` if stale) |
@@ -51,6 +59,8 @@ docker compose up -d
 | `GET` | `/api/expenses/total` | Total of all expenses |
 | `GET` | `/api/expenses/summary/categories` | Total and count per category |
 | `POST` | `/api/expenses/ask` | Ask the AI about your spending: `{"question": "..."}` |
+
+Everything under `/api/expenses` needs the header `Authorization: Bearer <token>`.
 
 Example:
 
@@ -68,9 +78,10 @@ Errors always look like:
 
 ## Roadmap (not done yet)
 
-- [ ] User accounts, JWT login and strict per-user data isolation
-- [ ] Idempotency keys for safe retried POSTs
-- [ ] Composite indexes with `EXPLAIN` proof
+- [x] User accounts, JWT login and strict per-user data isolation
+- [x] Idempotency keys for safe retried POSTs
+- [ ] Composite indexes: created; `EXPLAIN` before/after proof still to be recorded
+- [ ] Integration tests against a real MySQL (isolation, concurrent retries)
 - [ ] Structured JSON output from the AI, natural-language expense entry
 - [ ] Web frontend and deployment
 - [ ] Redis caching and load-test numbers
