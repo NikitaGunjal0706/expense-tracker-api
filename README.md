@@ -45,6 +45,15 @@ docker compose up -d
 ./mvnw spring-boot:run        # Windows: mvnw.cmd spring-boot:run
 ```
 
+## Testing
+
+```bash
+./mvnw test      # fast unit tests, no Docker needed
+./mvnw verify    # unit tests + integration tests (needs Docker running)
+```
+
+The integration tests (`ExpenseApiIT`) start the real application and a real MySQL 8.4 in Docker (Testcontainers) and call it over HTTP. They check: no token gives 401, one user can never read/update/delete another user's expense, retried and simultaneous POSTs with the same `Idempotency-Key` create exactly one expense, simultaneous edits of the same version let exactly one win, SQL totals, and that list queries use the composite indexes (`EXPLAIN`).
+
 ## API
 
 | Method | Path | Description |
