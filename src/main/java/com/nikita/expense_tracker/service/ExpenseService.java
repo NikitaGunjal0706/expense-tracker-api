@@ -10,6 +10,7 @@ import com.nikita.expense_tracker.exception.ConflictException;
 import com.nikita.expense_tracker.exception.ResourceNotFoundException;
 import com.nikita.expense_tracker.model.Expense;
 import com.nikita.expense_tracker.repository.ExpenseRepository;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -72,9 +73,10 @@ public class ExpenseService {
         }
         try {
             return new CreateResult(insert(userId, idempotencyKey, request), true);
-        } catch (DataIntegrityViolationException raceLost) {
-            Expense winner = expenseRepository.findByUserIdAndIdempotencyKey(userId, idempotencyKey)
-                    .orElseThrow(() -> raceLost);
+        } catch (DataIntegrityViolationException | ConcurrencyFailureException raceLost) {
+            // Either the unique key rejected our insert, or MySQL picked us as a lock/deadlock loser.
+            // In both cases the other identical request is (about to be) committed: return its result.
+            Expense winner = findWinner(userId, idempotencyKey).orElseThrow(() -> raceLost);
             return replay(winner, request);
         }
     }
@@ -150,6 +152,23 @@ public class ExpenseService {
                     idempotencyKey);
             return ExpenseResponse.from(expenseRepository.save(expense));
         });
+    }
+
+    // The winner's transaction may still be committing, so look a few times before giving up.
+    private Optional<Expense> findWinner(Long userId, String idempotencyKey) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            Optional<Expense> found = expenseRepository.findByUserIdAndIdempotencyKey(userId, idempotencyKey);
+            if (found.isPresent()) {
+                return found;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        return Optional.empty();
     }
 
     private CreateResult replay(Expense original, ExpenseRequest request) {

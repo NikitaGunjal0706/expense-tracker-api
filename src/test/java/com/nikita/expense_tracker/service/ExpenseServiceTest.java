@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -116,6 +117,20 @@ class ExpenseServiceTest {
         when(repository.findByUserIdAndIdempotencyKey(USER, KEY))
                 .thenReturn(Optional.empty(), Optional.of(winner));
         when(repository.save(any(Expense.class))).thenThrow(new DataIntegrityViolationException("duplicate key"));
+
+        ExpenseService.CreateResult result = service.create(USER, KEY,
+                new ExpenseRequest("Old", new BigDecimal("5.00"), "Food", null));
+
+        assertThat(result.created()).isFalse();
+        assertThat(result.expense().id()).isEqualTo(7L);
+    }
+
+    @Test
+    void create_lostALockRaceToAnIdenticalRequest_alsoGetsTheWinnersResult() {
+        Expense winner = expense(7L, 0L, KEY);
+        when(repository.findByUserIdAndIdempotencyKey(USER, KEY))
+                .thenReturn(Optional.empty(), Optional.of(winner));
+        when(repository.save(any(Expense.class))).thenThrow(new CannotAcquireLockException("deadlock"));
 
         ExpenseService.CreateResult result = service.create(USER, KEY,
                 new ExpenseRequest("Old", new BigDecimal("5.00"), "Food", null));
