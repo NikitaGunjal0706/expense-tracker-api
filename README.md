@@ -17,12 +17,16 @@ A Spring Boot REST API for tracking personal expenses, with an AI assistant that
 - Optimistic locking (`@Version`): editing a stale copy of an expense returns `409 Conflict` instead of silently overwriting
 - Pagination (page size capped at 100) and SQL-side aggregation (`SUM`, `GROUP BY`) instead of loading every row into memory
 - Database schema managed by Flyway migrations
-- `/ask` endpoint: the AI sees only a small SQL-computed summary (totals + 20 most recent rows), never the whole table; user text is separated from instructions and sanitised
+- **AI features** (Gemini, structured JSON output enforced by a schema and validated again server-side):
+  - `/api/ai/ask`: answers questions about your spending as `{summary, findings, suggestion}`. The AI only sees a small SQL-computed summary (totals + 20 recent rows), never the whole table
+  - `/api/ai/parse-expense`: turns "paid 450 for groceries yesterday" into a **preview** (title, amount, category, date). Nothing is saved until you confirm; the AI never writes to the database
+  - `/api/ai/anomalies`: MySQL finds categories whose latest month is unusually high; the AI only explains them in words (findings still return if the AI is down)
+  - Per-user limit of 20 AI calls per hour; user text is kept apart from instructions and sanitised
 - Gemini API key sent in a request header with hard timeouts; raw errors are never returned to clients
 
 ## Tech stack
 
-Java 17 · Spring Boot 4 · Spring Data JPA (Hibernate) · MySQL 8.4 · Flyway · JUnit 5 · Mockito · Docker
+Java 17 · Spring Boot 4 · Spring Security (JWT) · Spring Data JPA (Hibernate) · MySQL 8.4 · Flyway · JUnit 5 · Mockito · Docker
 
 ## Run it locally
 
@@ -67,7 +71,9 @@ The integration tests (`ExpenseApiIT`) start the real application and a real MyS
 | `DELETE` | `/api/expenses/{id}` | Delete (`204`, or `404` if missing) |
 | `GET` | `/api/expenses/total` | Total of all expenses |
 | `GET` | `/api/expenses/summary/categories` | Total and count per category |
-| `POST` | `/api/expenses/ask` | Ask the AI about your spending: `{"question": "..."}` |
+| `POST` | `/api/ai/ask` | Ask about your spending: `{"question": "..."}` returns `{summary, findings, suggestion}` |
+| `POST` | `/api/ai/parse-expense` | Preview an expense from text: `{"text": "paid 450 for groceries yesterday"}` |
+| `GET` | `/api/ai/anomalies` | Unusually high categories in your latest month, with an AI explanation |
 
 Everything under `/api/expenses` needs the header `Authorization: Bearer <token>`.
 
@@ -91,6 +97,6 @@ Errors always look like:
 - [x] Idempotency keys for safe retried POSTs
 - [ ] Composite indexes: created; `EXPLAIN` before/after proof still to be recorded
 - [ ] Integration tests against a real MySQL (isolation, concurrent retries)
-- [ ] Structured JSON output from the AI, natural-language expense entry
+- [x] Structured JSON output from the AI, natural-language expense entry, spending anomalies
 - [ ] Web frontend and deployment
 - [ ] Redis caching and load-test numbers

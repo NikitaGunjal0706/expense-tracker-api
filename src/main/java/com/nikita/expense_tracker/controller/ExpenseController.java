@@ -1,14 +1,11 @@
 package com.nikita.expense_tracker.controller;
 
-import com.nikita.expense_tracker.dto.AskRequest;
-import com.nikita.expense_tracker.dto.AskResponse;
 import com.nikita.expense_tracker.dto.CategoryTotal;
 import com.nikita.expense_tracker.dto.ExpenseRequest;
 import com.nikita.expense_tracker.dto.ExpenseResponse;
 import com.nikita.expense_tracker.dto.ExpenseUpdateRequest;
 import com.nikita.expense_tracker.dto.PageResponse;
 import com.nikita.expense_tracker.dto.TotalResponse;
-import com.nikita.expense_tracker.service.AiInsightService;
 import com.nikita.expense_tracker.service.ExpenseService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
@@ -27,11 +24,9 @@ import java.util.List;
 public class ExpenseController {
 
     private final ExpenseService expenseService;
-    private final AiInsightService aiInsightService;
 
-    public ExpenseController(ExpenseService expenseService, AiInsightService aiInsightService) {
+    public ExpenseController(ExpenseService expenseService) {
         this.expenseService = expenseService;
-        this.aiInsightService = aiInsightService;
     }
 
     @PostMapping
@@ -83,11 +78,6 @@ public class ExpenseController {
     @GetMapping("/summary/categories")
     public List<CategoryTotal> categorySummary(Principal principal) {
         return expenseService.categoryTotals(userId(principal));
-    }
-
-    @PostMapping("/ask")
-    public AskResponse ask(Principal principal, @Valid @RequestBody AskRequest request) {
-        return new AskResponse(aiInsightService.answer(userId(principal), request.question()));
     }
 
     // With JWT auth the principal's name is the token's subject = the user's id (set in JwtService).

@@ -2,12 +2,10 @@ package com.nikita.expense_tracker.controller;
 
 import com.nikita.expense_tracker.dto.ExpenseResponse;
 import com.nikita.expense_tracker.dto.PageResponse;
-import com.nikita.expense_tracker.exception.AiServiceException;
 import com.nikita.expense_tracker.exception.BadRequestException;
 import com.nikita.expense_tracker.exception.ConflictException;
 import com.nikita.expense_tracker.exception.GlobalExceptionHandler;
 import com.nikita.expense_tracker.exception.ResourceNotFoundException;
-import com.nikita.expense_tracker.service.AiInsightService;
 import com.nikita.expense_tracker.service.ExpenseService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,7 +22,6 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -50,15 +47,12 @@ class ExpenseControllerTest {
     @Mock
     private ExpenseService expenseService;
 
-    @Mock
-    private AiInsightService aiInsightService;
-
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders
-                .standaloneSetup(new ExpenseController(expenseService, aiInsightService))
+                .standaloneSetup(new ExpenseController(expenseService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
     }
@@ -183,27 +177,5 @@ class ExpenseControllerTest {
     void delete_existing_returns204() throws Exception {
         mvc.perform(delete("/api/expenses/1").principal(USER_1))
                 .andExpect(status().isNoContent());
-    }
-
-    @Test
-    void ask_aiDown_returns503WithSafeMessage() throws Exception {
-        when(aiInsightService.answer(eq(1L), anyString()))
-                .thenThrow(new AiServiceException("The AI assistant is temporarily unavailable. Please try again later."));
-
-        mvc.perform(post("/api/expenses/ask").principal(USER_1)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"question\":\"Where did I spend most?\"}"))
-                .andExpect(status().isServiceUnavailable())
-                .andExpect(jsonPath("$.message").value("The AI assistant is temporarily unavailable. Please try again later."));
-    }
-
-    @Test
-    void ask_blankQuestion_returns400() throws Exception {
-        mvc.perform(post("/api/expenses/ask").principal(USER_1)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"question\":\"   \"}"))
-                .andExpect(status().isBadRequest());
-
-        verifyNoInteractions(aiInsightService);
     }
 }
