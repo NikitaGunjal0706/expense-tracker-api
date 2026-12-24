@@ -88,6 +88,8 @@ class ExpenseApiIT {
         assertThat(call("POST", "/api/expenses", null, null,
                 "{\"title\":\"x\",\"amount\":1}").status()).isEqualTo(401);
         assertThat(call("GET", "/api/expenses/total", "not.a.jwt", null, null).status()).isEqualTo(401);
+        assertThat(call("POST", "/api/ai/ask", null, null, "{\"question\":\"hi\"}").status()).isEqualTo(401);
+        assertThat(call("GET", "/api/ai/anomalies", null, null, null).status()).isEqualTo(401);
     }
 
     @Test
@@ -246,10 +248,41 @@ class ExpenseApiIT {
     void askingTheAiWithoutAConfiguredKey_failsCleanlyWith503() {
         String alice = newUserToken();
 
-        Response response = call("POST", "/api/expenses/ask", alice, null, "{\"question\":\"Where did I spend most?\"}");
+        Response response = call("POST", "/api/ai/ask", alice, null, "{\"question\":\"Where did I spend most?\"}");
 
         assertThat(response.status()).isEqualTo(503);
         assertThat(response.body()).contains("not configured");
+    }
+
+    @Test
+    void parsingExpenseTextWithoutAKey_is503_andBlankTextIs400() {
+        String alice = newUserToken();
+
+        assertThat(call("POST", "/api/ai/parse-expense", alice, null,
+                "{\"text\":\"paid 450 for groceries yesterday\"}").status()).isEqualTo(503);
+        assertThat(call("POST", "/api/ai/parse-expense", alice, null, "{\"text\":\"\"}").status()).isEqualTo(400);
+    }
+
+    @Test
+    void anomaliesAreFoundBySql_andStillReturnedWhenTheAiIsUnavailable() {
+        String alice = newUserToken();
+        long userId = userIdOf(alice);
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+
+        for (int monthsBack = 1; monthsBack <= 4; monthsBack++) {
+            insertExpense(userId, "Usual food", "400.00", "Food", today.withDayOfMonth(10).minusMonths(monthsBack));
+        }
+        insertExpense(userId, "Big food month", "900.00", "Food", today.withDayOfMonth(1));
+
+        Response response = call("GET", "/api/ai/anomalies", alice, null, null);
+
+        assertThat(response.status()).isEqualTo(200);
+        assertThat(response.body())
+                .contains("\"category\":\"Food\"")
+                .contains("\"thisMonth\":900.00")
+                .contains("\"usualMonthly\":400.00")
+                .contains("\"percentAbove\":125")
+                .contains("\"explanation\":null");   // no AI key in tests: findings still come back
     }
 
     // ================= index proof =================
@@ -384,6 +417,11 @@ class ExpenseApiIT {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    private void insertExpense(long userId, String title, String amount, String category, java.time.LocalDate date) {
+        jdbc.update("INSERT INTO expenses (user_id, title, amount, category, `date`, version) VALUES (?, ?, ?, ?, ?, 0)",
+                userId, title, new java.math.BigDecimal(amount), category, java.sql.Date.valueOf(date));
     }
 
     private void bulkInsert(long userId, int rows) {

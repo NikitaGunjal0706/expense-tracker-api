@@ -4,6 +4,7 @@ import com.nikita.expense_tracker.dto.CategoryTotal;
 import com.nikita.expense_tracker.dto.ExpenseRequest;
 import com.nikita.expense_tracker.dto.ExpenseResponse;
 import com.nikita.expense_tracker.dto.ExpenseUpdateRequest;
+import com.nikita.expense_tracker.dto.MonthlyCategoryTotal;
 import com.nikita.expense_tracker.dto.PageResponse;
 import com.nikita.expense_tracker.exception.BadRequestException;
 import com.nikita.expense_tracker.exception.ConflictException;
@@ -132,6 +133,11 @@ public class ExpenseService {
     @Transactional(readOnly = true)
     public List<CategoryTotal> categoryTotals(Long userId) {
         return expenseRepository.totalsByCategory(userId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<MonthlyCategoryTotal> monthlyCategoryTotals(Long userId, LocalDate from) {
+        return expenseRepository.monthlyCategoryTotals(userId, from);
     }
 
     @Transactional(readOnly = true)

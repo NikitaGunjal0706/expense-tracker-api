@@ -1,6 +1,7 @@
 package com.nikita.expense_tracker.repository;
 
 import com.nikita.expense_tracker.dto.CategoryTotal;
+import com.nikita.expense_tracker.dto.MonthlyCategoryTotal;
 import com.nikita.expense_tracker.model.Expense;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -10,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -45,4 +47,14 @@ public interface ExpenseRepository extends JpaRepository<Expense, Long> {
             order by sum(e.amount) desc
             """)
     List<CategoryTotal> totalsByCategory(@Param("userId") Long userId);
+
+    // Monthly totals per category since a date: a handful of rows, computed by MySQL (GROUP BY).
+    @Query("""
+            select new com.nikita.expense_tracker.dto.MonthlyCategoryTotal(
+                year(e.date), month(e.date), e.category, sum(e.amount))
+            from Expense e
+            where e.userId = :userId and e.date >= :from
+            group by year(e.date), month(e.date), e.category
+            """)
+    List<MonthlyCategoryTotal> monthlyCategoryTotals(@Param("userId") Long userId, @Param("from") LocalDate from);
 }
